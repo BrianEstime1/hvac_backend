@@ -2354,7 +2354,10 @@ def api_public_booking():
 
         logger.info("Public booking: created appointment %s for customer %s", appointment_id, customer_id)
 
-        # Send SMS + Push notifications to owner
+        # Send email + SMS + Push notifications to owner
+        _send_booking_email_notification(
+            name, phone_result, address, service_type, date_result, preferred_time, notes, email
+        )
         _send_booking_sms_notification(name, phone_result, service_type, date_result, preferred_time)
         _send_push_notification(
             title="\U0001f4c5 New FerdAir Booking!",
@@ -2370,6 +2373,79 @@ def api_public_booking():
     except Exception as e:
         logger.exception("Public booking failed")
         return jsonify({'error': f'Booking failed: {str(e)}'}), 500
+
+
+def _send_booking_email_notification(customer_name, customer_phone, address, service_type,
+                                     date, time_slot, notes='', customer_email=''):
+    """Email the owner when a new booking comes in, via the Resend HTTPS API.
+
+    Env vars:
+      RESEND_API_KEY        - required (from resend.com)
+      BOOKING_NOTIFY_EMAIL  - required; where alerts go (comma-separated for several)
+      BOOKING_FROM_EMAIL    - optional; defaults to Resend's test sender, which can
+                              only deliver to the email the Resend account was made with
+    """
+    try:
+        import html
+        import json
+        import urllib.request
+
+        api_key = os.environ.get('RESEND_API_KEY')
+        notify_to = os.environ.get('BOOKING_NOTIFY_EMAIL')
+        from_addr = os.environ.get('BOOKING_FROM_EMAIL', 'Ferdair Bookings <onboarding@resend.dev>')
+
+        if not api_key or not notify_to:
+            logger.info("Booking email not configured — skipping email notification")
+            return
+
+        e = lambda v: html.escape(str(v or '—'))
+        rows = [
+            ('Customer', customer_name), ('Phone', customer_phone), ('Email', customer_email),
+            ('Address', address), ('Service', service_type), ('Date', date),
+            ('Time', time_slot), ('Notes', notes),
+        ]
+        table = ''.join(
+            f'<tr><td style="padding:6px 12px 6px 0;color:#555;vertical-align:top"><b>{e(k)}</b></td>'
+            f'<td style="padding:6px 0">{e(v)}</td></tr>'
+            for k, v in rows
+        )
+        tel = ''.join(ch for ch in str(customer_phone) if ch.isdigit() or ch == '+')
+        body_html = (
+            f'<div style="font-family:Arial,sans-serif;font-size:15px">'
+            f'<h2 style="color:#125ea6;margin:0 0 12px">New booking from ferdair.com</h2>'
+            f'<table>{table}</table>'
+            f'<p style="margin-top:16px"><a href="tel:{e(tel)}">Call {e(customer_name)}</a></p>'
+            f'<p style="color:#888;font-size:12px">This booking is saved as <b>pending</b> in the Ferdair app.</p>'
+            f'</div>'
+        )
+        body_text = '\n'.join(f'{k}: {v or "-"}' for k, v in rows)
+
+        payload = {
+            'from': from_addr,
+            'to': [a.strip() for a in notify_to.split(',') if a.strip()],
+            'subject': f'New booking: {customer_name} — {service_type} on {date}',
+            'html': body_html,
+            'text': body_text,
+        }
+        if customer_email and '@' in customer_email:
+            payload['reply_to'] = customer_email
+
+        req = urllib.request.Request(
+            'https://api.resend.com/emails',
+            data=json.dumps(payload).encode('utf-8'),
+            headers={
+                'Authorization': f'Bearer {api_key}',
+                'Content-Type': 'application/json',
+                'User-Agent': 'ferdair-backend',
+            },
+            method='POST',
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            logger.info("Booking email sent (status %s) for %s", resp.status, customer_name)
+
+    except Exception as ex:
+        # Never fail the booking because the email failed
+        logger.warning("Failed to send booking email: %s", str(ex))
 
 
 def _send_booking_sms_notification(customer_name, customer_phone, service_type, date, time_slot):

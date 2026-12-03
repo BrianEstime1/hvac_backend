@@ -61,6 +61,15 @@ Built for a real HVAC business to manage customers, scheduling, invoicing, and i
 - PUT /invoices/<id> - Update invoice
 - PUT /invoices/<id>/status - Update status
 
+### Maintenance Contracts (`contracts.py`)
+- GET/POST /api/contracts, GET/PUT/DELETE /api/contracts/<id> - Agreements (price per visit, visits per year, term, terms text)
+- GET /api/contracts/<id>/pdf - Letterhead PDF with both signatures
+- POST /api/contracts/<id>/signing-token - Public link for the client to read and sign (`/sign-contract/<token>`)
+- POST /api/contracts/<id>/documents - Store a signed copy (PDF or photo) the client sent back
+- POST /api/contracts/<id>/visits/<visit_id>/schedule - Book a planned visit as an appointment
+- GET /api/contract-visits/upcoming?days=30 - Visits due soon (and overdue) across active contracts
+- A contract turns **active** when it's signed online, a signed copy is uploaded, or it's set active by hand; that builds the visit schedule. A daily job renews or expires terms and sends a push when visits need booking.
+
 ## 🎯 Key Technical Implementations
 
 **Atomic Transactions** - Inventory usage records parts used while preventing negative stock in a single transaction.

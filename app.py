@@ -134,6 +134,10 @@ _check_database_connectivity()
 
 init_database()
 
+# Maintenance contracts (agreements, visit schedule, signed copies)
+from contracts import register_contracts, contracts_daily_job
+register_contracts(app, limiter)
+
 
 def _strip_base64_prefix(signature_data: str) -> str:
     """Remove any data URL prefix from base64 signature data."""
@@ -2784,8 +2788,11 @@ if not _os.environ.get('TESTING'):
     # Weekly summary: every Monday at 8 AM ET
     _scheduler.add_job(_reminder_weekly_summary, CronTrigger(day_of_week='mon', hour=8, minute=0))
 
+    # Maintenance contracts: renew/expire terms and remind about visits to book, daily at 8:05 AM ET
+    _scheduler.add_job(lambda: contracts_daily_job(_send_push_notification), CronTrigger(hour=8, minute=5))
+
     _scheduler.start()
-    logger.info("Background scheduler started with 4 reminder jobs")
+    logger.info("Background scheduler started with 5 reminder jobs")
 
 
 
